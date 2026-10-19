@@ -1,0 +1,16 @@
+# Runtime
+# Python >= 3.12
+
+# Core analysis dependencies
+pandas>=2.2.2
+numpy>=1.26
+pyomo>=6.9.5
+tqdm
+plotly
+
+# In-house package used by the notebook (install from source/repo)
+# co2sizing
+
+# Optional solver dependencies (required only when run_optimization = True)
+gurobipy>=13.0.0
+gurobi>=12

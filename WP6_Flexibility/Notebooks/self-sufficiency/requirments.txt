@@ -1,0 +1,11 @@
+# Runtime
+# Python >= 3.12
+
+# Core analysis dependencies
+pandas>=2.2.2
+numpy>=1.26
+pyomo>=6.9.5
+tqdm
+plotly
+gurobipy>=13.0.0
+
