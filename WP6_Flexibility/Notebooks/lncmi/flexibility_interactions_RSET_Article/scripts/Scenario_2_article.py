@@ -1,7 +1,7 @@
-from units import *
+from units_fast import *
 from tools import *
 
-def scenario(df = None, weight = 1, lp:bool = True, pv_co2 = 36):
+def scenario(df = None, weight = 1, lp:bool = False, pv_co2 = 36):
 
 
     temp = df.copy()
@@ -17,7 +17,14 @@ def scenario(df = None, weight = 1, lp:bool = True, pv_co2 = 36):
     i = 0
     var_ids = []
     elec_node = EnergyNode(time=time, name = "elec_node", energy_type=elec)
-    model = OptimisationModel(name='flex_potential_1', time=time)
+
+    try:
+        model = OptimisationModel(name='flex_potential_2', time=time, verbose=False)
+        
+    except Exception as e:
+        model = OptimisationModel(name='flex_potential_2', time=time)
+        # print(f"Error creating model: {e}")
+
     # for ind, frame in wrk_df.groupby(wrk_df.block_id):
 
     temp["available"] = [0] * len(temp)
@@ -25,6 +32,9 @@ def scenario(df = None, weight = 1, lp:bool = True, pv_co2 = 36):
     for ind, frame in  temp.groupby(pd.Grouper(freq="W-TUE")):
         temp.loc[frame.index[0], "available"] = 1
 
+    available = temp.available.tolist()
+    allowed_indices = [idx for idx, v in enumerate(available) if v == 1]
+    blocks = []
 
     for ind, frame in  temp.groupby(pd.Grouper(freq="W-TUE")):
         # print (frame)
@@ -43,22 +53,20 @@ def scenario(df = None, weight = 1, lp:bool = True, pv_co2 = 36):
             value = [0.001 for v in value]
          
   
-        exec(f"{name}= ShiftableConsumptionUnit(time = time, name = '{name}', power_values = value,  verbose=True)")
-
-
-
-        exec(f"elec_node.connect_units({name}  )")
-        # exec(f"heat_node.connect_units({name}.thermal_production_unit )")
+        blk = ShiftableConsumptionUnit(time = time, name = name, power_values = value, available_start_up = available, binary = False, verbose=True)
+        elec_node.connect_units(blk)
+        blocks.append(blk)
 
         i += 1 
 
  
 
 
-    pv = PhotovoltaicUnit(time=time, name = "pv", profile = temp.pv.tolist(),  energy_type=elec, co2_cost_per_kw = 800000, co2_out=pv_co2)
+    pv = PhotovoltaicUnit(time=time, name = "pv", profile = temp.pv.tolist(),  energy_type=elec, co2_cost_per_kw = 800000, co2_out=0)
 
     grid_imp = VariableProductionUnit(time=time , name = "grid_imp" , energy_type=elec, co2_out= temp["Taux de Co2"].tolist())
     grid_exp = VariableConsumptionUnit(time=time , name = "grid_exp" , energy_type=elec, co2_out= (0.5 * temp["Taux de Co2"]).tolist())
+    disable_binaries(pv, grid_imp, grid_exp)
 
 
     
@@ -66,14 +74,31 @@ def scenario(df = None, weight = 1, lp:bool = True, pv_co2 = 36):
     
 
 
-    available = temp.available.tolist()
-    exp = " + ".join([f"consumption_block_{j}_start_up[t]" for j in var_ids]) + f" <= {available}[t]"
-    cst = DefinitionDynamicConstraint(name="defined_start_up", t_range='for t in time.I', exp_t=exp, parent=None)
-    setattr(elec_node, 'defined_start_up', cst)
+    for t_slot in allowed_indices:
+        terms = [
+            f"consumption_block_{j}_start_up[{blk.start_up_map[t_slot]}]"
+            for j, blk in enumerate(blocks)
+            if t_slot in blk.start_up_map
+        ]
+        if terms:
+            exp = f"lpSum([{', '.join(terms)}]) <= 1"
+            cst = TechnicalConstraint(name=f"defined_start_up_{t_slot}", exp=exp, parent=elec_node)
+            setattr(elec_node, f"defined_start_up_{t_slot}", cst)
 
     # if "co2" in objectives:
     grid_imp.minimize_co2_emissions(weight  = weight, pareto = False)
     pv.minimize_co2_emissions(weight  = weight, pareto = False)
+
+    lca_years = 25
+    gwp_PV = (1e6 / lca_years) * (len(df.resample("1D").mean()) / 365)  # gco2/kwp
+
+    pv_gwp_obj = Objective(
+        name='pv_embodied_co2',
+        exp=f'{pv.name}_nb_unit * {gwp_PV}',
+        weight=1,
+        parent=pv
+    )
+    setattr(pv, 'pv_gwp_obj', pv_gwp_obj)
     
     
     # buffer.charge.minimize_co2_emissions(weight = weight)
@@ -82,7 +107,7 @@ def scenario(df = None, weight = 1, lp:bool = True, pv_co2 = 36):
 
 
     
-    model.add_nodes(elec_node,  verbose = False)
+    model.add_nodes(elec_node)
     
     # model.addConstraint(name="singleUnit" , constraint="")
     print ("READY TO SOLVE")
@@ -92,7 +117,7 @@ def scenario(df = None, weight = 1, lp:bool = True, pv_co2 = 36):
 
 
     t0 = tm.time()
-    model.solve_and_update(solver = GUROBI_CMD())
+    model.solve_and_update(solver = GUROBI_CMD(options=[("MIPGap",  1e-3), ("MIPFocus", 1)]))
     solve_time = tm.time() - t0
 
     stats = get_lp_stats(model, solve_time=solve_time)
@@ -100,11 +125,8 @@ def scenario(df = None, weight = 1, lp:bool = True, pv_co2 = 36):
 
     temp = pd.DataFrame()
 
-    for j in range (i):
-
-        cmd = f"temp['consumption_block_{j}'] = consumption_block_{j}.p.get_value()"
-
-        exec (cmd)
+    for j, blk in enumerate(blocks):
+        temp[f'consumption_block_{j}'] = blk.p.get_value()
 
 
     df["PV_Cap_S2_KWp"] =pv.nb_unit.get_value()

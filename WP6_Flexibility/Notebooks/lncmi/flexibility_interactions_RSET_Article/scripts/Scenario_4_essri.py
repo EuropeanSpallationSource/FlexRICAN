@@ -16,9 +16,8 @@ def scenario(df = None, weight = 1, lp:bool = True , cop = 3, copper_coeeff = 0.
 
             temp[f"{col.split("[")[0]}[kW]"] = temp[col] * 1000
     
-    temp ["valorize"] = 0 
-
-    temp ["valorize"].loc[temp['Heat_demand[kW]']> 0.0001] = 1
+    temp["valorize"] = 0
+    temp.loc[temp["Heat_demand[kW]"] > 0.0001, "valorize"] = 1
     valo = temp.valorize.tolist()
     
     time = TimeUnit(start = "2023-01-01 00:00" , periods = len(temp), dt = 1)
@@ -88,7 +87,7 @@ def scenario(df = None, weight = 1, lp:bool = True , cop = 3, copper_coeeff = 0.
 
     district_heat = VariableProductionUnit(time = time, name = "district_heat" ,p_min = 0, p_max=1e9, co2_out= temp["cciag_co2"].tolist(), operating_cost=100, energy_type=thermal, e_max=None )
 
-    buffer = StorageUnit(time = time , name = "heat_storage", energy_type=thermal)
+    buffer = StorageUnit(time = time , name = "heat_storage", energy_type=thermal, ef_is_e0=True)
     buffer.charge._add_co2_emissions(co2_out=0)
     buffer.discharge._add_co2_emissions(co2_out=0)
 
@@ -147,20 +146,12 @@ def scenario(df = None, weight = 1, lp:bool = True , cop = 3, copper_coeeff = 0.
     district_heat.minimize_co2_emissions(weight =  weight, pareto = False)
     
     buffer.discharge.minimize_co2_emissions(weight = weight)
-    buffer.minimize_capacity(weight=weight)
 
     lca_years = 30
     gwp = (2204/1350) * 1000  # gco2/kwh
     
-    gwp_storage = gwp_storage = ( gwp /lca_years) *  (len(df.resample("1D").mean())/365)  #gco2/kwh
-    storage_gwp_obj = Objective(
-        name='storage_embodied_co2',
-        exp=f'{buffer.name}_capacity * {gwp_storage}',
-        weight=1,
-        parent=buffer
-    )
-
-    setattr(buffer, 'storage_gwp_obj', storage_gwp_obj)
+    gwp_storage = ( gwp /lca_years) *  (len(df.resample("1D").mean())/365)  #gco2/kwh
+    buffer.minimize_capacity(weight = gwp_storage)
     lca_years = 25
     gwp_PV =( 1e6 /lca_years) *  (len(df.resample("1D").mean())/365)  #gco2/kwh
 
@@ -268,6 +259,7 @@ if __name__ == "__main__":
         with open(f'data/stats/Scenario_4_{d_set["country"]}_essri.txt', 'w') as f:
             f.write(str(stats))
         
-        df.to_csv(file, sep=",", decimal=".", index=True, index_label="datetime")
+        out_file = f"{file.split('dataset')[0]}results_essri.csv"
+        df.to_csv(out_file, sep=",", decimal=".", index=True, index_label="datetime")
 
-        print (f"Optimization Scenario 4 completed, results saved to {file}")
+        print (f"Optimization Scenario 4 completed, results saved to {out_file}")

@@ -1,4 +1,4 @@
-from units import *
+from units_fast import *
 from tools import *
 
 def scenario(df , weight, pv_co2):
@@ -13,28 +13,43 @@ def scenario(df , weight, pv_co2):
 
     time = TimeUnit(start = "2023-01-01 00:00" , periods = len(temp), dt = 1)
 
-    pv = PhotovoltaicUnit(time=time, name = "pv", profile = temp.pv.tolist(),  energy_type=elec, co2_cost_per_kw = 800000, co2_out=pv_co2)
+    pv = PhotovoltaicUnit(time=time, name = "pv", profile = temp.pv.tolist(),  energy_type=elec, co2_cost_per_kw = 800000, co2_out=0)
     
     conso = FixedConsumptionUnit(time = time, name = "conso", p = temp["Electricity_Consumption[kW]"].tolist(), energy_type=elec)
    
     grid_imp = VariableProductionUnit(time=time , name = "grid_imp" , energy_type=elec, co2_out= temp["Taux de Co2"].tolist()   )
     grid_exp = VariableConsumptionUnit(time=time , name = "grid_exp" , energy_type=elec, co2_out= (0.5*temp["Taux de Co2"]).tolist()  )
+    disable_binaries(pv, grid_imp, grid_exp)
     
     
     pv.minimize_co2_emissions(weight = weight)
     grid_imp.minimize_co2_emissions(weight  = weight, pareto = False)
 
+    lca_years = 25
+    gwp_PV = (1e6 / lca_years) * (len(df.resample("1D").mean()) / 365)  # gco2/kwp
+
+    pv_gwp_obj = Objective(
+        name='pv_embodied_co2',
+        exp=f'{pv.name}_nb_unit * {gwp_PV}',
+        weight=1,
+        parent=pv
+    )
+    setattr(pv, 'pv_gwp_obj', pv_gwp_obj)
+
 
     elec_node = EnergyNode(time=time, name = "elec_node", energy_type=elec)
   
     elec_node.connect_units(pv,conso,grid_imp, grid_exp)
+    try:
+        model = OptimisationModel(name='flex_potential_1', time=time, verbose=False)
 
-    model = OptimisationModel(name='flex_potential_1', time=time)
+    except Exception as e:
+        model = OptimisationModel(name='flex_potential_1', time=time)
 
     model.add_nodes(elec_node)
 
     t0 = tm.time()
-    model.solve_and_update(solver = GUROBI_CMD())
+    model.solve_and_update(solver = GUROBI_CMD(options=[("MIPGap", 1e-3), ("MIPFocus", 1)]))
     solve_time = tm.time() - t0
 
     stats = get_lp_stats(model, solve_time=solve_time)
@@ -76,6 +91,7 @@ if __name__ == "__main__":
         print (f"Data loaded from {file} , Starting Optimization Scenario 1 for {d_set["country"]}")
 
         df = df.loc["2023-01-24" : "2023-05-08 23:50"]
+        # df = df.loc["2023-01-24" : "2023-12-25 23:50"]
        
 
         df.fillna(0, inplace = True)

@@ -1,5 +1,18 @@
+# Runtime
+# Python == 3.12
+
+# Optimization & energy modeling
+omegalpes
+pulp
+gurobipy
+
+# Data analysis & visualization
 numpy
 pandas
+matplotlib
 plotly
-pulp
-omegalpes
+nbformat
+
+# Jupyter notebook execution
+ipykernel
+jupyterlab

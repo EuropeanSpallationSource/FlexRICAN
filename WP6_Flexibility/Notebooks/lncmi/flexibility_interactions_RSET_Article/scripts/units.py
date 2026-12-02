@@ -42,7 +42,7 @@ class ShiftableEnergyUnit(VariableEnergyUnit):
 
     def __init__(self, time, name: str, flow_direction, power_values: list,
                  mandatory=True, co2_out=None, starting_cost=None,
-                 operating_cost=None, energy_type=None,binary = True,
+                 operating_cost=None, energy_type=None,
                  verbose=True, ):
         # Crop the power profile
         while power_values[0] == 0:
@@ -80,7 +80,7 @@ class ShiftableEnergyUnit(VariableEnergyUnit):
                                     min_time_on=None, min_time_off=None,
                                     max_ramp_up=None, max_ramp_down=None,
                                     co2_out=co2_out, availability_hours=None,
-                                    energy_type=energy_type,binary = binary,
+                                    energy_type=energy_type,
                                     verbose=verbose,
                                     no_warn=True)
 
@@ -93,14 +93,14 @@ class ShiftableEnergyUnit(VariableEnergyUnit):
                                              'starting :1 or not :0',
                                  vtype=LpBinary, vlen=Slen, parent=self)
 
-        # self.set_no_overshoot = TechnicalConstraint(name="no_overshoot_constraint"  ,\
-        #                            exp ="lpSum({0}_start_up[t] for \
-        #                             t in range({1}-{2},{1}, 1) ) == 0".format(self.name,time.LEN,len(power_values)),\
-        #                                 description= "ensures that the profile does \
-        #                                     not overshoot the horizon", parent = self)
+        self.set_no_overshoot = TechnicalConstraint(name="no_overshoot_constraint"  ,\
+                                   exp ="lpSum({0}_start_up[t] for \
+                                    t in range({1}-{2}+1,{1}, 1) ) == 0".format(self.name,time.LEN,len(power_values)),\
+                                        description= "ensures that the profile does \
+                                            not overshoot the horizon", parent = self)
         self.set_one_Startup = TechnicalConstraint(name="onestartup_constraint"  ,\
                                    exp ="lpSum({0}_start_up[t] for \
-                                    t in range(0, {1}-{2}, 1) ) == 1".format(self.name,time.LEN,len(power_values)),\
+                                    t in range(0, {1}-{2}+1, 1) ) == 1".format(self.name,time.LEN,len(power_values)),\
                                         description= "ensures that the profile start \
                                             only once the horizon", parent = self)
 
@@ -137,9 +137,9 @@ class ShiftableConsumptionUnit(ShiftableEnergyUnit, VariableConsumptionUnit):
 
     """
     def __init__(self, time, name: str, power_values, mandatory=True,
-                co2_out=None, starting_cost=None, operating_cost=None, binary=False,
+                co2_out=None, starting_cost=None, operating_cost=None,
                 energy_type=None, verbose=True, ):
-        VariableConsumptionUnit.__init__(self, time=time, name=name, binary=binary,
+        VariableConsumptionUnit.__init__(self, time=time, name=name,
                                          verbose=verbose)
         
         ShiftableEnergyUnit.__init__(self, time, name=name,
@@ -147,7 +147,7 @@ class ShiftableConsumptionUnit(ShiftableEnergyUnit, VariableConsumptionUnit):
                                      power_values=power_values,
                                      mandatory=mandatory, co2_out=co2_out,
                                      starting_cost=starting_cost,
-                                     operating_cost=operating_cost, binary=binary,
+                                     operating_cost=operating_cost, 
                                      energy_type=energy_type,
                                      verbose=False,
                                      )
@@ -238,7 +238,7 @@ class ElectricalToThermalConversionUnit(ConversionUnit):
         "types")
 
     def __init__(self, time, name, pmin_in_elec=0, pmax_in_elec=1e+5,
-                 p_in_elec=None, pmin_out_therm=0, pmax_out_therm=1e+5, shiftable = False, binary_elec = False,binary_therm = False,
+                 p_in_elec=None, pmin_out_therm=0, pmax_out_therm=1e+5, shiftable = False,
                  p_out_therm=None, elec_to_therm_ratio=1,e_in_max = None,
                  e_in_min= None, verbose=True):
 
@@ -256,7 +256,7 @@ class ElectricalToThermalConversionUnit(ConversionUnit):
 
         if p_out_therm is None:
             self.thermal_production_unit = VariableProductionUnit(
-                time, name + '_therm_prod', energy_type='Thermal', binary=binary_therm,
+                time, name + '_therm_prod', energy_type='Thermal',
                 p_min=pmin_out_therm, p_max=pmax_out_therm,
                 verbose=verbose)
         else:
@@ -272,7 +272,7 @@ class ElectricalToThermalConversionUnit(ConversionUnit):
             
         elif p_in_elec is not None and shiftable :
             self.elec_consumption_unit = ShiftableConsumptionUnit(
-                time = time, name = name + '_elec_cons', power_values=p_in_elec, binary=binary_elec,
+                time = time, name = name + '_elec_cons', power_values=p_in_elec, 
                 energy_type='Electrical', mandatory=True , verbose=verbose)
         else:
             self.elec_consumption_unit = FixedConsumptionUnit(
